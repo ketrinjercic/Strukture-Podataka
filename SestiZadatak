@@ -1,0 +1,544 @@
+#define _CRT_SECURE_NO_WARNINGS
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_NAZIV 50
+#define MAX_DATUM 11      // YYYY-MM-DD = 10 znakova + '\0'
+#define MAX_DATOTEKA 100
+
+struct Racun;
+struct Artikl;
+typedef struct Racun* Position;
+typedef struct Artikl* PositionArt;
+
+// cvor liste racuna
+struct Racun {
+    char datum[MAX_DATUM];
+    Position next;            // sljedeci racun
+    PositionArt artiklNext;   // prvi artikl na ovom racunu
+};
+
+// cvor liste artikala
+struct Artikl {
+    char naziv[MAX_NAZIV];
+    int kolicina;
+    double cijena;            // cijena jednog komada
+    PositionArt artiklNext;   // sljedeci artikl na istom racunu
+};
+
+// stvaranje cvorova
+Position stvoriRacun(char* datum);
+PositionArt stvoriArtikl(char* naziv, int kolicina, double cijena);
+
+// sortirani unos
+int unesiRacunSortirano(Position head, Position noviRacun);
+int unesiArtiklSortirano(Position racun, PositionArt noviArtikl);
+
+// citanje datoteka
+int procitajRacun(Position head, char* imeDatoteke);
+int procitajSveRacune(Position head, char* imeDatoteke);
+
+// ispis i upiti
+int ispisiRacune(Position head);
+int uRazdoblju(char* datum, char* datumOd, char* datumDo);
+int unesiRazdoblje(char* datumOd, char* datumDo);
+int potrosnjaZaArtikl(Position head, char* naziv, char* datumOd, char* datumDo);
+int povijestKupnje(Position head, char* naziv, char* datumOd, char* datumDo);
+int statistikaCijene(Position head, char* naziv, char* datumOd, char* datumDo);
+int ukupnaPotrosnja(Position head, char* datumOd, char* datumDo);
+int najskupljiRacun(Position head, char* datumOd, char* datumDo);
+
+// oslobadanje memorije
+int oslobodiArtikle(Position racun);
+int oslobodiSve(Position head);
+
+
+int main()
+{
+    Position head = NULL;
+    char naziv[MAX_NAZIV];
+    char datumOd[MAX_DATUM];
+    char datumDo[MAX_DATUM];
+
+    // head je prazan cvor na pocetku liste, u njemu nema pravog racuna
+    head = stvoriRacun("");
+    if (head == NULL) {
+        return -1;
+    }
+
+    // citanje svih racuna iz datoteka
+    if (procitajSveRacune(head, "racuni.txt") != 0) {
+        oslobodiSve(head);    // oslobadamo i kad dode do greske
+        return -1;
+    }
+
+    ispisiRacune(head);
+
+    // korisnik unosi sto ga zanima
+    printf("\nNaziv artikla: ");
+    if (scanf("%49s", naziv) != 1) {
+        oslobodiSve(head);
+        return -1;
+    }
+
+    if (unesiRazdoblje(datumOd, datumDo) != 0) {
+        oslobodiSve(head);
+        return -1;
+    }
+
+    // glavni upit iz zadatka
+    printf("\n--- Potrosnja na artikl ---\n");
+    potrosnjaZaArtikl(head, naziv, datumOd, datumDo);
+
+    // dodatne funkcionalnosti
+    printf("\n--- Povijest kupnje ---\n");
+    povijestKupnje(head, naziv, datumOd, datumDo);
+
+    printf("\n--- Cijene artikla ---\n");
+    statistikaCijene(head, naziv, datumOd, datumDo);
+
+    printf("\n--- Ukupna potrosnja na sve artikle ---\n");
+    ukupnaPotrosnja(head, datumOd, datumDo);
+
+    printf("\n--- Najskuplji racun ---\n");
+    najskupljiRacun(head, datumOd, datumDo);
+
+    // na kraju oslobadamo sve artikle, sve racune i head
+    oslobodiSve(head);
+
+    return 0;
+}
+
+
+// alocira novi racun i postavlja pocetne vrijednosti
+Position stvoriRacun(char* datum)
+{
+    Position novi = (Position)malloc(sizeof(struct Racun));
+
+    if (novi == NULL) {
+        printf("Greska pri alokaciji memorije!\n");
+        return NULL;
+    }
+
+    strcpy(novi->datum, datum);
+    novi->next = NULL;
+    novi->artiklNext = NULL;    // na pocetku racun nema artikala
+
+    return novi;
+}
+
+
+// alocira novi artikl i sprema podatke u njega
+PositionArt stvoriArtikl(char* naziv, int kolicina, double cijena)
+{
+    PositionArt novi = (PositionArt)malloc(sizeof(struct Artikl));
+
+    if (novi == NULL) {
+        printf("Greska pri alokaciji memorije!\n");
+        return NULL;
+    }
+
+    strcpy(novi->naziv, naziv);
+    novi->kolicina = kolicina;
+    novi->cijena = cijena;
+    novi->artiklNext = NULL;
+
+    return novi;
+}
+
+
+// ubacuje racun tako da lista ostane sortirana po datumu
+int unesiRacunSortirano(Position head, Position noviRacun)
+{
+    Position temp = head;
+
+    // format YYYY-MM-DD mozemo usporedivati sa strcmp
+    // jer prvo dolazi godina, pa mjesec, pa dan
+    while (temp->next != NULL && strcmp(temp->next->datum, noviRacun->datum) <= 0) {
+        temp = temp->next;
+    }
+
+    // ubacujemo novi racun iza temp
+    noviRacun->next = temp->next;
+    temp->next = noviRacun;
+
+    return 0;
+}
+
+
+// ubacuje artikl u racun tako da artikli budu sortirani po nazivu
+int unesiArtiklSortirano(Position racun, PositionArt noviArtikl)
+{
+    PositionArt temp = NULL;
+
+    // 1. slucaj: novi artikl ide na prvo mjesto
+    // (lista je prazna ili je naziv prije prvog po abecedi)
+    if (racun->artiklNext == NULL || strcmp(noviArtikl->naziv, racun->artiklNext->naziv) < 0) {
+        noviArtikl->artiklNext = racun->artiklNext;
+        racun->artiklNext = noviArtikl;
+        return 0;
+    }
+
+    // 2. slucaj: trazimo mjesto u sredini ili na kraju
+    temp = racun->artiklNext;
+    while (temp->artiklNext != NULL && strcmp(temp->artiklNext->naziv, noviArtikl->naziv) <= 0) {
+        temp = temp->artiklNext;
+    }
+
+    noviArtikl->artiklNext = temp->artiklNext;
+    temp->artiklNext = noviArtikl;
+
+    return 0;
+}
+
+
+// cita jednu datoteku (jedan racun)
+int procitajRacun(Position head, char* imeDatoteke)
+{
+    FILE* fp = NULL;
+    Position noviRacun = NULL;
+    PositionArt noviArtikl = NULL;
+    char datum[MAX_DATUM];
+    char naziv[MAX_NAZIV];
+    char cijenaTekst[20];
+    char* zarez = NULL;
+    int kolicina = 0;
+    double cijena = 0;
+
+    fp = fopen(imeDatoteke, "r");
+    if (fp == NULL) {
+        printf("Ne mogu otvoriti datoteku %s\n", imeDatoteke);
+        return -1;
+    }
+
+    // prvo citamo datum
+    if (fscanf(fp, "%10s", datum) != 1) {
+        printf("Datoteka %s je prazna.\n", imeDatoteke);
+        fclose(fp);
+        return -1;
+    }
+
+    noviRacun = stvoriRacun(datum);
+    if (noviRacun == NULL) {
+        fclose(fp);
+        return -1;
+    }
+
+    // racun odmah ubacujemo u listu, a onda mu dodajemo artikle
+    unesiRacunSortirano(head, noviRacun);
+
+    // citamo artikle dok uspijevamo procitati sva 3 podatka
+    while (fscanf(fp, "%49s %d %19s", naziv, &kolicina, cijenaTekst) == 3) {
+        // cijena u datoteci ima zarez (2,99), a C treba tocku (2.99),
+        // zato je citamo kao tekst i zamijenimo zarez tockom
+        zarez = strchr(cijenaTekst, ',');
+        if (zarez != NULL)
+            *zarez = '.';
+
+        cijena = atof(cijenaTekst);    // pretvara tekst u broj
+
+        noviArtikl = stvoriArtikl(naziv, kolicina, cijena);
+        if (noviArtikl == NULL) {
+            fclose(fp);
+            return -1;
+        }
+
+        unesiArtiklSortirano(noviRacun, noviArtikl);
+    }
+
+    fclose(fp);
+    return 0;
+}
+
+
+// cita racuni.txt i za svako ime datoteke poziva procitajRacun
+int procitajSveRacune(Position head, char* imeDatoteke)
+{
+    FILE* fp = NULL;
+    char datotekaRacuna[MAX_DATOTEKA];
+
+    fp = fopen(imeDatoteke, "r");
+    if (fp == NULL) {
+        printf("Ne mogu otvoriti datoteku %s\n", imeDatoteke);
+        return -1;
+    }
+
+    while (fscanf(fp, "%99s", datotekaRacuna) == 1) {
+        // ako se jedan racun ne moze procitati, prekidamo
+        // da upiti ne bi davali nepotpune rezultate
+        if (procitajRacun(head, datotekaRacuna) != 0) {
+            fclose(fp);
+            return -1;
+        }
+    }
+
+    fclose(fp);
+    return 0;
+}
+
+
+// ispisuje sve racune i njihove artikle
+int ispisiRacune(Position head)
+{
+    Position racun = head->next;    // preskacemo head
+    PositionArt artikl = NULL;
+
+    if (racun == NULL) {
+        printf("Lista racuna je prazna.\n");
+        return 0;
+    }
+
+    // vanjska petlja ide po racunima
+    while (racun != NULL) {
+        printf("\nRacun od %s:\n", racun->datum);
+
+        // unutarnja petlja ide po artiklima tog racuna
+        artikl = racun->artiklNext;
+        while (artikl != NULL) {
+            printf("  %-15s %3d x %.2f\n", artikl->naziv, artikl->kolicina, artikl->cijena);
+            artikl = artikl->artiklNext;
+        }
+
+        racun = racun->next;
+    }
+
+    return 0;
+}
+
+
+// vraca 1 ako je datum unutar razdoblja (ukljucujuci rubove), inace 0
+int uRazdoblju(char* datum, char* datumOd, char* datumDo)
+{
+    return strcmp(datum, datumOd) >= 0 && strcmp(datum, datumDo) <= 0;
+}
+
+
+// korisnik unosi pocetni i zavrsni datum
+int unesiRazdoblje(char* datumOd, char* datumDo)
+{
+    printf("Od datuma (YYYY-MM-DD): ");
+    if (scanf("%10s", datumOd) != 1)
+        return -1;
+
+    printf("Do datuma (YYYY-MM-DD): ");
+    if (scanf("%10s", datumDo) != 1)
+        return -1;
+
+    // jednostavna provjera oblika datuma
+    if (strlen(datumOd) != 10 || datumOd[4] != '-' || datumOd[7] != '-' ||
+        strlen(datumDo) != 10 || datumDo[4] != '-' || datumDo[7] != '-') {
+        printf("Datum mora biti u obliku YYYY-MM-DD.\n");
+        return -1;
+    }
+
+    if (strcmp(datumOd, datumDo) > 0) {
+        printf("Pocetni datum ne smije biti nakon zavrsnog.\n");
+        return -1;
+    }
+
+    return 0;
+}
+
+
+// GLAVNI UPIT: koliko je novca potroseno na artikl i koliko ga je kupljeno
+int potrosnjaZaArtikl(Position head, char* naziv, char* datumOd, char* datumDo)
+{
+    Position racun = head->next;
+    PositionArt artikl = NULL;
+    int ukupnaKolicina = 0;
+    double ukupnoNovca = 0;
+
+    while (racun != NULL) {
+        if (uRazdoblju(racun->datum, datumOd, datumDo)) {
+            artikl = racun->artiklNext;
+            while (artikl != NULL) {
+                if (strcmp(artikl->naziv, naziv) == 0) {
+                    ukupnaKolicina += artikl->kolicina;
+                    ukupnoNovca += artikl->kolicina * artikl->cijena;
+                }
+                artikl = artikl->artiklNext;
+            }
+        }
+        racun = racun->next;
+    }
+
+    if (ukupnaKolicina == 0)
+        printf("Artikl %s nije kupljen u tom razdoblju.\n", naziv);
+    else
+        printf("Artikl: %s\nKupljena kolicina: %d\nUkupno potroseno: %.2f EUR\n",
+               naziv, ukupnaKolicina, ukupnoNovca);
+
+    return 0;
+}
+
+
+// ispisuje kada je artikl kupljen, koliko i po kojoj cijeni
+int povijestKupnje(Position head, char* naziv, char* datumOd, char* datumDo)
+{
+    Position racun = head->next;
+    PositionArt artikl = NULL;
+    int pronaden = 0;
+
+    while (racun != NULL) {
+        if (uRazdoblju(racun->datum, datumOd, datumDo)) {
+            artikl = racun->artiklNext;
+            while (artikl != NULL) {
+                if (strcmp(artikl->naziv, naziv) == 0) {
+                    printf("%s: %d x %.2f = %.2f EUR\n", racun->datum,
+                           artikl->kolicina, artikl->cijena,
+                           artikl->kolicina * artikl->cijena);
+                    pronaden = 1;
+                }
+                artikl = artikl->artiklNext;
+            }
+        }
+        racun = racun->next;
+    }
+
+    if (pronaden == 0)
+        printf("Artikl %s nije kupljen u tom razdoblju.\n", naziv);
+
+    return 0;
+}
+
+
+// najniza, najvisa i prosjecna cijena artikla
+int statistikaCijene(Position head, char* naziv, char* datumOd, char* datumDo)
+{
+    Position racun = head->next;
+    PositionArt artikl = NULL;
+    double najniza = 0;
+    double najvisa = 0;
+    double ukupnoNovca = 0;
+    int ukupnaKolicina = 0;
+
+    while (racun != NULL) {
+        if (uRazdoblju(racun->datum, datumOd, datumDo)) {
+            artikl = racun->artiklNext;
+            while (artikl != NULL) {
+                if (strcmp(artikl->naziv, naziv) == 0) {
+                    // prvi pronadeni artikl postavlja pocetne vrijednosti
+                    if (ukupnaKolicina == 0 || artikl->cijena < najniza)
+                        najniza = artikl->cijena;
+                    if (ukupnaKolicina == 0 || artikl->cijena > najvisa)
+                        najvisa = artikl->cijena;
+
+                    ukupnaKolicina += artikl->kolicina;
+                    ukupnoNovca += artikl->kolicina * artikl->cijena;
+                }
+                artikl = artikl->artiklNext;
+            }
+        }
+        racun = racun->next;
+    }
+
+    if (ukupnaKolicina == 0) {
+        printf("Artikl %s nije kupljen u tom razdoblju.\n", naziv);
+    }
+    else {
+        printf("Najniza cijena: %.2f EUR\n", najniza);
+        printf("Najvisa cijena: %.2f EUR\n", najvisa);
+        // prosjek po komadu = sav novac / broj komada
+        printf("Prosjecna cijena po komadu: %.2f EUR\n", ukupnoNovca / ukupnaKolicina);
+    }
+
+    return 0;
+}
+
+
+// koliko je ukupno potroseno na sve artikle u razdoblju
+int ukupnaPotrosnja(Position head, char* datumOd, char* datumDo)
+{
+    Position racun = head->next;
+    PositionArt artikl = NULL;
+    int brojRacuna = 0;
+    double ukupno = 0;
+
+    while (racun != NULL) {
+        if (uRazdoblju(racun->datum, datumOd, datumDo)) {
+            brojRacuna++;
+
+            artikl = racun->artiklNext;
+            while (artikl != NULL) {
+                ukupno += artikl->kolicina * artikl->cijena;
+                artikl = artikl->artiklNext;
+            }
+        }
+        racun = racun->next;
+    }
+
+    printf("Broj racuna: %d\nUkupno potroseno: %.2f EUR\n", brojRacuna, ukupno);
+
+    return 0;
+}
+
+
+// trazi racun s najvecim iznosom u razdoblju
+int najskupljiRacun(Position head, char* datumOd, char* datumDo)
+{
+    Position racun = head->next;
+    Position najskuplji = NULL;
+    PositionArt artikl = NULL;
+    double iznos = 0;
+    double najveciIznos = 0;
+
+    while (racun != NULL) {
+        if (uRazdoblju(racun->datum, datumOd, datumDo)) {
+            iznos = 0;    // za svaki racun zbrajamo od nule
+
+            artikl = racun->artiklNext;
+            while (artikl != NULL) {
+                iznos += artikl->kolicina * artikl->cijena;
+                artikl = artikl->artiklNext;
+            }
+
+            if (najskuplji == NULL || iznos > najveciIznos) {
+                najskuplji = racun;
+                najveciIznos = iznos;
+            }
+        }
+        racun = racun->next;
+    }
+
+    if (najskuplji == NULL)
+        printf("Nema racuna u tom razdoblju.\n");
+    else
+        printf("Najskuplji racun: %s, iznos %.2f EUR\n", najskuplji->datum, najveciIznos);
+
+    return 0;
+}
+
+
+// oslobada sve artikle jednog racuna
+int oslobodiArtikle(Position racun)
+{
+    PositionArt temp = NULL;
+
+    while (racun->artiklNext != NULL) {
+        temp = racun->artiklNext;               // zapamtimo prvi artikl
+        racun->artiklNext = temp->artiklNext;   // prespojimo na sljedeci
+        free(temp);                             // obrisemo zapamceni
+    }
+
+    return 0;
+}
+
+
+// oslobada sve racune i na kraju head
+int oslobodiSve(Position head)
+{
+    Position temp = NULL;
+
+    while (head->next != NULL) {
+        temp = head->next;
+        head->next = temp->next;
+
+        oslobodiArtikle(temp);   // PRVO artikli
+        free(temp);              // ZATIM racun
+    }
+
+    free(head);   // head smo alocirali s malloc pa ga moramo osloboditi
+
+    return 0;
+}
