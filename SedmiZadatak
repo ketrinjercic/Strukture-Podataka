@@ -1,0 +1,184 @@
+#define _CRT_SECURE_NO_WARNINGS
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct directory;
+typedef struct directory* dirPos;
+typedef struct directory {
+	char* name;
+	dirPos next;   // brat
+	dirPos subDir; // dijete
+} Directory;
+
+struct stack;
+typedef struct stack* stackPos;
+typedef struct stack {
+	dirPos dirLevel; // direktorij iz kojeg smo došli
+	stackPos next;
+} Stack;
+
+dirPos createDirectory(char* name);
+int makeDirectory(dirPos current, char* name);
+dirPos changeDirectory(stackPos head, dirPos current, char* name);
+int push(stackPos head, dirPos dir);
+dirPos pop(stackPos head, dirPos current);
+int printDirectory(dirPos current, int level);
+int freeDirectory(dirPos current);
+
+int main()
+{
+	Stack head = { NULL, NULL };         // head čvor stoga
+	dirPos root = createDirectory("C:"); // korijen stabla
+	dirPos current = root;
+	char name[50] = { 0 };
+	char choice = 0;
+
+	if (root == NULL)
+		return -1;
+
+	do {
+		printf("\n[%s] 1-md 2-cd dir 3-cd.. 4-dir 5-izlaz: ", current->name);
+		if (scanf(" %c", &choice) != 1)
+			break; // nema vise unosa
+
+		switch (choice) {
+		case '1':
+			printf("Ime: ");
+			if (scanf("%49s", name) == 1)
+				makeDirectory(current, name);
+			break;
+		case '2':
+			printf("Ime: ");
+			if (scanf("%49s", name) == 1)
+				current = changeDirectory(&head, current, name);
+			break;
+		case '3':
+			current = pop(&head, current);
+			break;
+		case '4':
+			printDirectory(current, 0);
+			break;
+		case '5':
+			break;
+		default:
+			printf("Krivi odabir.\n");
+		}
+	} while (choice != '5');
+
+	while (head.next != NULL)
+		current = pop(&head, current); // isprazni stog
+
+	freeDirectory(root); // oslobodi stablo
+
+	return 0;
+}
+
+// novi cvor
+dirPos createDirectory(char* name)
+{
+	dirPos newDir = (dirPos)malloc(sizeof(Directory));
+	if (newDir == NULL)
+		return NULL;
+
+	newDir->name = (char*)malloc(strlen(name) + 1);
+	if (newDir->name == NULL) {
+		free(newDir);
+		return NULL;
+	}
+
+	strcpy(newDir->name, name);
+	newDir->next = NULL;
+	newDir->subDir = NULL;
+
+	return newDir;
+}
+
+// md
+int makeDirectory(dirPos current, char* name)
+{
+	dirPos newDir = createDirectory(name);
+	if (newDir == NULL)
+		return -1;
+
+	newDir->next = current->subDir; // na pocetak liste djece
+	current->subDir = newDir;
+
+	return 0;
+}
+
+// cd dir
+dirPos changeDirectory(stackPos head, dirPos current, char* name)
+{
+	dirPos temp = current->subDir;
+
+	while (temp != NULL && strcmp(temp->name, name) != 0) // trazi ime
+		temp = temp->next;
+
+	if (temp == NULL) {
+		printf("Direktorij ne postoji.\n");
+		return current;
+	}
+
+	if (push(head, current) != 0)
+		return current;
+
+	return temp;
+}
+
+// push
+int push(stackPos head, dirPos dir)
+{
+	stackPos newElement = (stackPos)malloc(sizeof(Stack));
+	if (newElement == NULL)
+		return -1;
+
+	newElement->dirLevel = dir;
+	newElement->next = head->next;
+	head->next = newElement;
+
+	return 0;
+}
+
+// cd.. (pop)
+dirPos pop(stackPos head, dirPos current)
+{
+	stackPos first = head->next;
+
+	if (first == NULL)
+		return current; // vec smo u korijenu
+
+	current = first->dirLevel;
+	head->next = first->next;
+	free(first);
+
+	return current;
+}
+
+// dir
+int printDirectory(dirPos current, int level)
+{
+	dirPos temp = current->subDir;
+
+	while (temp != NULL) {
+		printf("%*s%s\n", level * 3, "", temp->name); // ime s uvlakom
+		printDirectory(temp, level + 1);
+		temp = temp->next;
+	}
+
+	return 0;
+}
+
+// oslobađa prvo najniže čvorove
+int freeDirectory(dirPos current)
+{
+	if (current == NULL)
+		return 0;
+
+	freeDirectory(current->subDir);
+	freeDirectory(current->next);
+	free(current->name);
+	free(current);
+
+	return 0;
+}
